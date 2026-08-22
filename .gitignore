@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Env / secrets (e.g. ANTHROPIC_API_KEY)
+.env
+.env.*
+!.env.example
+
+# pentestdag run artifacts
+findings.json
+report.md
+run_log.jsonl
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
