@@ -1,0 +1,41 @@
+[project]
+name = "pentestdag"
+version = "0.1.0"
+description = "A DAG-based, LLM-agentic pentesting tool: swap the methodology via a YAML playbook, not by editing the engine."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "networkx>=3.2",
+    "pyyaml>=6.0",
+    "jinja2>=3.1",
+    "rich>=13.0",
+    "anthropic>=0.40",
+    "pydantic>=2.6",
+    "typer>=0.12",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]
+dashboard = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+]
+
+[project.scripts]
+pentestdag = "pentestdag.cli:app"
+
+[project.entry-points."pentestdag.nodes"]
+# Out-of-tree node plugins register here, e.g.:
+# my_custom_node = "my_package.nodes:MyCustomNode"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["pentestdag*"]
