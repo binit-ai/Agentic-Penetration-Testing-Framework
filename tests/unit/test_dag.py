@@ -11,6 +11,10 @@ from tests.unit.test_node_base import FakeNode
 def _fake_registered():
     registry._reset_for_tests()
     registry.register_node("fake")(FakeNode)
+    # Gate injection resolves the authorization_gate node type via the
+    # registry too; FakeNode stands in for the real AuthorizationGateNode
+    # here since these tests only assert graph structure, not behavior.
+    registry.register_node(RESERVED_NODE_ID)(FakeNode)
     yield
     registry._reset_for_tests()
 
@@ -90,6 +94,16 @@ def test_gate_injected_ahead_of_active_nodes() -> None:
     assert dag.generations()[0] == [RESERVED_NODE_ID]
 
 
+def test_gate_gets_a_real_hard_coded_spec() -> None:
+    pb = _playbook([{"id": "recon", "type": "fake", "active": True}])
+    dag = ExecutionDAG(pb, inject_gate=True)
+    gate_spec = dag.spec_for(RESERVED_NODE_ID)
+    assert gate_spec is not None
+    assert gate_spec.type == RESERVED_NODE_ID
+    assert gate_spec.on_failure == "halt"
+    assert gate_spec.active is False
+
+
 def test_gate_not_injected_for_passive_only_playbook() -> None:
     pb = _playbook([{"id": "whois", "type": "fake", "active": False}])
     dag = ExecutionDAG(pb, inject_gate=True)
@@ -115,10 +129,10 @@ def test_inject_gate_false_omits_gate_entirely() -> None:
     assert dag.predecessors("recon") == []
 
 
-def test_spec_for_returns_none_for_gate_node() -> None:
+def test_spec_for_returns_none_for_unknown_node_id() -> None:
     pb = _playbook([{"id": "recon", "type": "fake", "active": True}])
     dag = ExecutionDAG(pb, inject_gate=True)
-    assert dag.spec_for(RESERVED_NODE_ID) is None
+    assert dag.spec_for("nope") is None
     assert dag.spec_for("recon") is not None
     assert dag.spec_for("recon").id == "recon"
 
