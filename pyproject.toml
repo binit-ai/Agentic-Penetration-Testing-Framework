@@ -39,3 +39,11 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["pentestdag*"]
+
+[tool.setuptools.package-data]
+# Non-Python files that must ship in a real (non-editable) install: the
+# report Jinja2 template and the example playbooks. Irrelevant for the
+# `pip install -e .` used in this dev environment, which reads straight
+# from the source tree, but a real wheel build would silently drop these
+# without this.
+pentestdag = ["report/templates/*.j2", "playbooks/*.yaml"]

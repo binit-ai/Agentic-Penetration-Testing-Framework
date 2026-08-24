@@ -12,6 +12,8 @@ from pentestdag.core import registry
         ("pentestdag.nodes.recon", "recon_agent"),
         ("pentestdag.nodes.content_discovery", "content_discovery_agent"),
         ("pentestdag.nodes.vuln_scan", "vuln_scan_agent"),
+        ("pentestdag.nodes.validate", "validate_agent"),
+        ("pentestdag.nodes.triage", "triage_agent"),
     ],
 )
 def test_registers_as_agent_node(module_path: str, type_name: str) -> None:
