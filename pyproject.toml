@@ -46,4 +46,4 @@ include = ["pentestdag*"]
 # `pip install -e .` used in this dev environment, which reads straight
 # from the source tree, but a real wheel build would silently drop these
 # without this.
-pentestdag = ["report/templates/*.j2", "playbooks/*.yaml"]
+pentestdag = ["report/templates/*.j2", "playbooks/*.yaml", "dashboard/templates/*.j2"]

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 import typer
 from typer.testing import CliRunner
@@ -195,3 +197,21 @@ def test_list_tools_includes_builtin_tools() -> None:
     assert result.exit_code == 0
     for name in ["http_request", "port_scan", "nuclei_scan", "python_sandbox"]:
         assert name in result.output
+
+
+def test_view_reports_friendly_error_without_dashboard_deps(tmp_path, monkeypatch) -> None:
+    # Simulates `pip install -e .` without the `[dashboard]` extra, without
+    # actually needing to uninstall anything in this dev environment.
+    monkeypatch.setitem(__import__("sys").modules, "uvicorn", None)
+    result = runner.invoke(app, ["view", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "dashboard" in result.output.lower()
+    assert "pip install" in result.output
+
+
+def test_start_dashboard_reports_friendly_error_without_dashboard_deps(monkeypatch) -> None:
+    from pentestdag.cli import _start_dashboard
+
+    monkeypatch.setitem(__import__("sys").modules, "uvicorn", None)
+    with pytest.raises(typer.Exit):
+        _start_dashboard(Path("/tmp/does-not-matter"), 8787)
