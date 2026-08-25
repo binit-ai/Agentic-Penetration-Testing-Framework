@@ -25,6 +25,12 @@ dashboard = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
 ]
+openai = [
+    # Used generically for any OpenAI-compatible provider (OpenAI, Grok,
+    # Groq, DeepSeek, local servers, ...), not just OpenAI itself — see
+    # llm/openai_compatible_client.py.
+    "openai>=1.0",
+]
 
 [project.scripts]
 pentestdag = "pentestdag.cli:app"

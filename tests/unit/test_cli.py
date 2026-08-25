@@ -257,3 +257,96 @@ def test_run_command_threads_url_into_context_as_target_url(tmp_path, monkeypatc
 
     assert result.exit_code == 0, result.output
     assert captured["target_url"] == "https://example.com/path"
+
+
+def test_invalid_provider_refuses(tmp_path) -> None:
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n")
+
+    result = runner.invoke(
+        app, ["run", "https://example.com", "--playbook", str(playbook_path), "--provider", "bogus", "--dry-run"]
+    )
+
+    assert result.exit_code == 1
+    assert "must be 'anthropic' or 'openai'" in result.output
+
+
+def test_openai_provider_without_model_refuses(tmp_path) -> None:
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n")
+    scope_path = tmp_path / "scope.yaml"
+    scope_path.write_text(_SCOPE_YAML)
+
+    result = runner.invoke(
+        app,
+        [
+            "run", "https://example.com", "--playbook", str(playbook_path),
+            "--scope-file", str(scope_path), "--provider", "openai",
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "--model is required" in result.output
+
+
+def test_openai_provider_missing_custom_api_key_env_names_it(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n")
+    scope_path = tmp_path / "scope.yaml"
+    scope_path.write_text(_SCOPE_YAML)
+
+    result = runner.invoke(
+        app,
+        [
+            "run", "https://example.com", "--playbook", str(playbook_path),
+            "--scope-file", str(scope_path), "--provider", "openai",
+            "--model", "grok-4.6", "--api-key-env", "XAI_API_KEY",
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "XAI_API_KEY" in result.output
+
+
+def test_openai_provider_reaches_engine_with_grok_style_config(tmp_path, monkeypatch) -> None:
+    # Simulates the exact Grok setup: --provider openai, a custom base_url,
+    # a custom api_key_env, and an explicit --model.
+    import pentestdag.cli as cli_module
+    from pentestdag.core.engine import RunResult
+    from pentestdag.core.node_base import NodeStatus
+
+    monkeypatch.setenv("XAI_API_KEY", "grok-test-key")
+    captured = {}
+
+    class FakeEngine:
+        def __init__(self, dag, context):
+            captured["default_model"] = context.default_model
+            captured["llm_client_type"] = type(context.llm_client).__name__
+
+        async def run(self):
+            return RunResult(statuses={"a": NodeStatus.COMPLETED}, node_results={})
+
+    fake_run_dir = tmp_path / "run"
+    fake_run_dir.mkdir()
+    monkeypatch.setattr(cli_module, "Engine", FakeEngine)
+    monkeypatch.setattr(cli_module, "make_run_dir", lambda target: fake_run_dir)
+
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n")
+    scope_path = tmp_path / "scope.yaml"
+    scope_path.write_text(_SCOPE_YAML)
+
+    result = runner.invoke(
+        app,
+        [
+            "run", "https://example.com", "--playbook", str(playbook_path),
+            "--scope-file", str(scope_path), "--provider", "openai",
+            "--base-url", "https://api.x.ai/v1", "--api-key-env", "XAI_API_KEY",
+            "--model", "grok-4.6",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["default_model"] == "grok-4.6"
+    assert captured["llm_client_type"] == "OpenAICompatibleLLMClient"
