@@ -1,0 +1,17 @@
+# Uses the out-of-tree findings_summary_node type from this example's
+# custom_pentestdag_plugin package — nothing here is built into pentestdag.
+name: custom_plugin_example
+nodes:
+  - id: header_tls_check
+    type: header_tls_agent
+    active: true
+    tools: [http_request]
+    prompt_overrides:
+      phase_instructions: |
+        Fetch the target URL provided for this run and check for missing
+        security headers, emitting one candidate finding per issue found.
+
+  - id: summary
+    type: findings_summary_node
+    active: false
+    depends_on: [header_tls_check]

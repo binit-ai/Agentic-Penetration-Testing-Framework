@@ -1,0 +1,16 @@
+[project]
+name = "custom-pentestdag-plugin"
+version = "0.1.0"
+description = "Example out-of-tree pentestdag node plugin, registered via entry_points."
+requires-python = ">=3.11"
+dependencies = ["pentestdag"]
+
+[project.entry-points."pentestdag.nodes"]
+findings_summary_node = "custom_pentestdag_plugin.nodes:FindingsSummaryNode"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["custom_pentestdag_plugin*"]
