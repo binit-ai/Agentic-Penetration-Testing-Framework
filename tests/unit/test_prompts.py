@@ -53,3 +53,19 @@ def test_phase_instructions_included() -> None:
 def test_no_tools_message() -> None:
     prompt = build_system_prompt(phase_instructions="x", tool_names=[], upstream={})
     assert "call finish immediately" in prompt
+
+
+def test_target_url_included_when_set() -> None:
+    prompt = build_system_prompt(
+        phase_instructions="x", tool_names=[], upstream={}, target_url="https://example.com/"
+    )
+    assert "Target URL for this run: https://example.com/" in prompt
+
+
+def test_no_target_url_gets_explicit_fallback_note() -> None:
+    # Regression test: the first active node in a playbook has nothing
+    # upstream to infer a target from, so this fallback must say something
+    # actionable rather than silently omitting the target entirely.
+    prompt = build_system_prompt(phase_instructions="x", tool_names=[], upstream={}, target_url=None)
+    assert "No explicit target URL" in prompt
+    assert "infer the target from upstream artifacts" in prompt

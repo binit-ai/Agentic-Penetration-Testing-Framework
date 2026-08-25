@@ -215,3 +215,45 @@ def test_start_dashboard_reports_friendly_error_without_dashboard_deps(monkeypat
     monkeypatch.setitem(__import__("sys").modules, "uvicorn", None)
     with pytest.raises(typer.Exit):
         _start_dashboard(Path("/tmp/does-not-matter"), 8787)
+
+
+def test_run_command_threads_url_into_context_as_target_url(tmp_path, monkeypatch) -> None:
+    # Regression test for a real gap: without this wiring, the first active
+    # node in a playbook has no way to learn what URL to actually test.
+    import pentestdag.cli as cli_module
+    from pentestdag.core.engine import RunResult
+    from pentestdag.core.node_base import NodeStatus
+
+    captured = {}
+
+    class FakeLLMClient:
+        pass
+
+    class FakeEngine:
+        def __init__(self, dag, context):
+            captured["target_url"] = context.target_url
+
+        async def run(self):
+            return RunResult(statuses={"a": NodeStatus.COMPLETED}, node_results={})
+
+    # Without this, the real make_run_dir() writes a timestamped directory
+    # under ./runs/ in the repo root on every test run.
+    fake_run_dir = tmp_path / "run"
+    fake_run_dir.mkdir()
+
+    monkeypatch.setattr(cli_module, "AnthropicLLMClient", lambda: FakeLLMClient())
+    monkeypatch.setattr(cli_module, "Engine", FakeEngine)
+    monkeypatch.setattr(cli_module, "make_run_dir", lambda target: fake_run_dir)
+
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n")
+    scope_path = tmp_path / "scope.yaml"
+    scope_path.write_text(_SCOPE_YAML)
+
+    result = runner.invoke(
+        cli_module.app,
+        ["run", "https://example.com/path", "--playbook", str(playbook_path), "--scope-file", str(scope_path)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["target_url"] == "https://example.com/path"

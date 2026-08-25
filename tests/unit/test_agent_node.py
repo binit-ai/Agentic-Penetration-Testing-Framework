@@ -22,9 +22,11 @@ class ScriptedLLMClient(LLMClient):
         self.responses = responses
         self.calls = 0
         self.seen_turns: list[list[ConversationTurn]] = []
+        self.seen_systems: list[str] = []
 
     async def generate(self, *, system, turns, tools, model):
         self.seen_turns.append(list(turns))
+        self.seen_systems.append(system)
         response = self.responses[min(self.calls, len(self.responses) - 1)]
         self.calls += 1
         return response
@@ -82,6 +84,55 @@ async def test_immediate_finish_produces_completed_result() -> None:
     assert result.summary == "all good"
     assert result.findings == []
     assert result.artifacts == {}
+
+
+@pytest.mark.asyncio
+async def test_target_url_reaches_the_system_prompt() -> None:
+    # Regression test: the first active node in a playbook has nothing
+    # upstream to infer a target from — context.target_url is the only
+    # thing that tells it what URL to actually test.
+    llm = ScriptedLLMClient([LLMResponse(text="", tool_calls=[_finish_call()])])
+    context = ExecutionContext(llm_client=llm, scope=_AllowAll(), target_url="https://example.com/")
+    node = AgentNode(_spec())
+
+    await node.run(context)
+
+    assert "https://example.com/" in llm.seen_systems[0]
+
+
+@pytest.mark.asyncio
+async def test_scope_violation_never_reaches_the_real_tool_function() -> None:
+    # PLAN.md's Verification section calls this out explicitly: a
+    # scope-checked tool call must be refused before the underlying
+    # function ever executes — not just report an error afterward.
+    calls = _register_echo_tool()
+    llm = ScriptedLLMClient(
+        [
+            LLMResponse(text="", tool_calls=[ToolCall(id="c1", name="echo", arguments={"host": "example.com"})]),
+            LLMResponse(text="", tool_calls=[_finish_call(summary="refused, moved on")]),
+        ]
+    )
+    context = ExecutionContext(llm_client=llm, scope=None)  # no scope configured -> fails closed
+    node = AgentNode(_spec(tools=["echo"]))
+
+    result = await node.run(context)
+
+    assert result.status == NodeStatus.COMPLETED
+    assert calls["count"] == 0  # the tool function itself never ran
+    tool_result_turn = llm.seen_turns[1][-1]
+    assert tool_result_turn.tool_results[0].is_error
+
+
+@pytest.mark.asyncio
+async def test_no_target_url_still_produces_a_usable_prompt() -> None:
+    llm = ScriptedLLMClient([LLMResponse(text="", tool_calls=[_finish_call()])])
+    context = ExecutionContext(llm_client=llm, scope=_AllowAll())  # target_url defaults to None
+    node = AgentNode(_spec())
+
+    result = await node.run(context)
+
+    assert result.status == NodeStatus.COMPLETED
+    assert "No explicit target URL" in llm.seen_systems[0]
 
 
 @pytest.mark.asyncio

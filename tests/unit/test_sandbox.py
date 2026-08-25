@@ -14,6 +14,22 @@ async def test_run_subprocess_captures_stdout() -> None:
 
 
 @pytest.mark.asyncio
+async def test_argv_list_prevents_shell_injection(tmp_path) -> None:
+    # PLAN.md's core safety claim for this module: argv-list-only, never
+    # shell=True, so no tool's params (even attacker-controlled ones) can
+    # inject a second command. Real subprocess execution, not mocked —
+    # this is the one thing that must never regress.
+    marker = tmp_path / "should_not_exist"
+    payload = f"hello; touch {marker} #"
+
+    result = await run_subprocess(["echo", payload])
+
+    assert result.returncode == 0
+    assert payload in result.stdout  # treated as one literal argument
+    assert not marker.exists()  # the ";" never became a shell command separator
+
+
+@pytest.mark.asyncio
 async def test_run_subprocess_captures_nonzero_exit_and_stderr() -> None:
     result = await run_subprocess(
         [sys.executable, "-c", "import sys; sys.stderr.write('boom'); sys.exit(3)"]
