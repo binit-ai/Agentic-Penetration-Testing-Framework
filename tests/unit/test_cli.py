@@ -87,3 +87,111 @@ def test_run_command_reports_invalid_playbook(tmp_path) -> None:
 
     assert result.exit_code == 1
     assert "unknown node type" in result.output
+
+
+def test_dry_run_requires_no_authorization(tmp_path) -> None:
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text(
+        "name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    tools: [http_request]\n    active: true\n"
+    )
+
+    result = runner.invoke(app, ["run", "https://example.com", "--playbook", str(playbook_path), "--dry-run"])
+
+    assert result.exit_code == 0
+    assert "Refusing to start" not in result.output
+    assert "Execution plan for 't'" in result.output
+    assert "authorization_gate" in result.output
+    assert "a (header_tls_agent, active)" in result.output
+
+
+def test_dry_run_reports_invalid_playbook(tmp_path) -> None:
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: nope\n    active: false\n")
+
+    result = runner.invoke(app, ["run", "https://example.com", "--playbook", str(playbook_path), "--dry-run"])
+
+    assert result.exit_code == 1
+    assert "unknown node type" in result.output
+
+
+def test_set_overrides_node_param(tmp_path) -> None:
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n")
+
+    result = runner.invoke(
+        app,
+        [
+            "run", "https://example.com", "--playbook", str(playbook_path),
+            "--set", "a.model=claude-haiku-4-5",
+            "--dry-run",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Execution plan" in result.output
+
+
+def test_set_with_malformed_override_refuses(tmp_path) -> None:
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n")
+
+    result = runner.invoke(
+        app,
+        ["run", "https://example.com", "--playbook", str(playbook_path), "--set", "not-a-kv", "--dry-run"],
+    )
+
+    assert result.exit_code == 1
+    assert "NODE_ID.PARAM=VALUE" in result.output
+
+
+def test_set_with_unknown_node_id_refuses(tmp_path) -> None:
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n")
+
+    result = runner.invoke(
+        app,
+        ["run", "https://example.com", "--playbook", str(playbook_path), "--set", "ghost.model=x", "--dry-run"],
+    )
+
+    assert result.exit_code == 1
+    assert "unknown node id" in result.output
+
+
+def test_validate_playbook_success(tmp_path) -> None:
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n")
+
+    result = runner.invoke(app, ["validate-playbook", str(playbook_path)])
+
+    assert result.exit_code == 0
+    assert "is valid" in result.output
+
+
+def test_validate_playbook_failure(tmp_path) -> None:
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: nope\n    active: false\n")
+
+    result = runner.invoke(app, ["validate-playbook", str(playbook_path)])
+
+    assert result.exit_code == 1
+    assert "Invalid playbook" in result.output
+
+
+def test_list_playbooks_includes_shipped_example() -> None:
+    result = runner.invoke(app, ["list-playbooks"])
+    assert result.exit_code == 0
+    assert "web_recon_and_vuln_scan" in result.output
+
+
+def test_list_nodes_includes_builtin_types() -> None:
+    result = runner.invoke(app, ["list-nodes"])
+    assert result.exit_code == 0
+    for name in ["recon_agent", "triage_agent", "report_node", "authorization_gate"]:
+        assert name in result.output
+
+
+def test_list_tools_includes_builtin_tools() -> None:
+    result = runner.invoke(app, ["list-tools"])
+    assert result.exit_code == 0
+    for name in ["http_request", "port_scan", "nuclei_scan", "python_sandbox"]:
+        assert name in result.output

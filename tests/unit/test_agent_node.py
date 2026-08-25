@@ -212,3 +212,47 @@ async def test_tool_definitions_passed_to_llm_include_finish() -> None:
     names = {t.name for t in captured_tools["tools"]}
     assert names == {"echo", "finish"}
     assert all(isinstance(t, ToolDefinition) for t in captured_tools["tools"])
+
+
+class FakeRunManager:
+    """Records append_transcript_turn calls instead of touching the
+    filesystem — RunManager's own I/O is tested in test_run_manager.py."""
+
+    def __init__(self) -> None:
+        self.turns: list[tuple[str, dict]] = []
+
+    def append_transcript_turn(self, node_id: str, turn: dict) -> None:
+        self.turns.append((node_id, turn))
+
+
+@pytest.mark.asyncio
+async def test_every_turn_is_recorded_to_the_transcript_when_run_manager_set() -> None:
+    llm = ScriptedLLMClient(
+        [
+            LLMResponse(text="thinking", tool_calls=[]),
+            LLMResponse(text="", tool_calls=[_finish_call(summary="done")]),
+        ]
+    )
+    run_manager = FakeRunManager()
+    context = ExecutionContext(llm_client=llm, scope=_AllowAll(), run_manager=run_manager)
+    node = AgentNode(_spec(id="n1"))
+
+    await node.run(context)
+
+    node_ids = {node_id for node_id, _ in run_manager.turns}
+    assert node_ids == {"n1"}
+    # initial user turn + 2 assistant turns + 1 nudge turn = 4
+    assert len(run_manager.turns) == 4
+    assert run_manager.turns[0][1]["role"] == "user"
+    assert run_manager.turns[0][1]["text"] == "Begin this phase."
+
+
+@pytest.mark.asyncio
+async def test_no_run_manager_does_not_crash() -> None:
+    llm = ScriptedLLMClient([LLMResponse(text="", tool_calls=[_finish_call()])])
+    context = ExecutionContext(llm_client=llm, scope=_AllowAll())  # run_manager defaults to None
+    node = AgentNode(_spec())
+
+    result = await node.run(context)
+
+    assert result.status == NodeStatus.COMPLETED

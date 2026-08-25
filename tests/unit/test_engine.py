@@ -190,3 +190,62 @@ async def test_run_result_reports_every_node() -> None:
     result = await engine.run()
     assert set(result.statuses.keys()) == {"a", "b"}
     assert set(result.node_results.keys()) == {"a", "b"}
+
+
+class FakeRunManager:
+    """Records log_event/write_context_snapshot calls instead of touching
+    the filesystem — RunManager's own I/O is tested in test_run_manager.py;
+    these tests only need to confirm the engine calls it correctly."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict]] = []
+        self.snapshot_calls = 0
+
+    def log_event(self, event: str, **fields) -> None:
+        self.events.append((event, fields))
+
+    def write_context_snapshot(self, context) -> None:
+        self.snapshot_calls += 1
+
+
+@pytest.mark.asyncio
+async def test_run_manager_receives_lifecycle_events() -> None:
+    playbook = Playbook.model_validate({"name": "test", "nodes": [_node("a")]})
+    dag = ExecutionDAG(playbook, inject_gate=False)
+    run_manager = FakeRunManager()
+    engine = Engine(dag, ExecutionContext(run_manager=run_manager))
+
+    await engine.run()
+
+    event_names = [name for name, _ in run_manager.events]
+    assert event_names == ["run_started", "node_started", "node_completed", "run_finished"]
+    assert run_manager.snapshot_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_run_manager_receives_skip_events() -> None:
+    nodes = [
+        _node("a", on_failure="skip_downstream", params={"behaviors": ["fail_exception"]}),
+        _node("b", depends_on=["a"]),
+    ]
+    playbook = Playbook.model_validate({"name": "test", "nodes": nodes})
+    dag = ExecutionDAG(playbook, inject_gate=False)
+    run_manager = FakeRunManager()
+    engine = Engine(dag, ExecutionContext(run_manager=run_manager))
+
+    await engine.run()
+
+    event_names = [name for name, _ in run_manager.events]
+    assert "node_skipped" in event_names
+    skip_event = next(fields for name, fields in run_manager.events if name == "node_skipped")
+    assert skip_event["node_id"] == "b"
+
+
+@pytest.mark.asyncio
+async def test_no_run_manager_is_a_silent_noop() -> None:
+    # Every other test in this file already exercises this path (no
+    # run_manager passed); this just asserts it explicitly.
+    engine = _engine([_node("a")])
+    assert engine.context.run_manager is None
+    result = await engine.run()
+    assert result.statuses["a"] == NodeStatus.COMPLETED
