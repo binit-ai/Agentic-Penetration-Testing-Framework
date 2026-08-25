@@ -259,6 +259,54 @@ def test_run_command_threads_url_into_context_as_target_url(tmp_path, monkeypatc
     assert captured["target_url"] == "https://example.com/path"
 
 
+def test_run_command_exits_nonzero_when_a_node_fails_without_halting(tmp_path, monkeypatch) -> None:
+    # Regression test for a real bug: on_failure=skip_downstream (the
+    # default) lets a run finish without `halted=True` even when a node
+    # produced nothing real (e.g. every LLM call failed on insufficient API
+    # credits). That must never be reported as "Run complete" / exit 0.
+    import pentestdag.cli as cli_module
+    from pentestdag.core.engine import RunResult
+    from pentestdag.core.node_base import NodeResult, NodeStatus
+
+    class FakeLLMClient:
+        pass
+
+    class FakeEngine:
+        def __init__(self, dag, context):
+            pass
+
+        async def run(self):
+            return RunResult(
+                statuses={"a": NodeStatus.FAILED, "report": NodeStatus.SKIPPED},
+                node_results={"a": NodeResult(status=NodeStatus.FAILED, error="RateLimitError: insufficient_quota")},
+                halted=False,
+            )
+
+    fake_run_dir = tmp_path / "run"
+    fake_run_dir.mkdir()
+    monkeypatch.setattr(cli_module, "AnthropicLLMClient", lambda: FakeLLMClient())
+    monkeypatch.setattr(cli_module, "Engine", FakeEngine)
+    monkeypatch.setattr(cli_module, "make_run_dir", lambda target: fake_run_dir)
+
+    playbook_path = tmp_path / "pb.yaml"
+    playbook_path.write_text(
+        "name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n"
+        "  - id: report\n    type: report_node\n    active: false\n    depends_on: [a]\n"
+    )
+    scope_path = tmp_path / "scope.yaml"
+    scope_path.write_text(_SCOPE_YAML)
+
+    result = runner.invoke(
+        cli_module.app,
+        ["run", "https://example.com", "--playbook", str(playbook_path), "--scope-file", str(scope_path)],
+    )
+
+    assert result.exit_code == 1, result.output
+    assert "failed" in result.output.lower()
+    assert "insufficient_quota" in result.output
+    assert "Run complete" not in result.output
+
+
 def test_invalid_provider_refuses(tmp_path) -> None:
     playbook_path = tmp_path / "pb.yaml"
     playbook_path.write_text("name: t\nnodes:\n  - id: a\n    type: header_tls_agent\n    active: false\n")
